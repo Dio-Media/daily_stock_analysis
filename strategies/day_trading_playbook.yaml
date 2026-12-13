@@ -1,15 +1,18 @@
 name: day_trading_playbook
 display_name: Day Trading Playbook
-description: User-provided intraday candle and moving-average setups for SPY, QQQ, AAPL, and AMZN; requires manual intraday and options data that may not be available to the agent.
+description: User-provided intraday and moving-average setups using optional Alpaca IEX candles and indicative options snapshots.
 category: framework
 required_tools:
   - get_realtime_quote
   - get_daily_history
   - analyze_trend
+  - get_intraday_bars
+  - get_options_chain
 aliases: [day trading, PVR, M4P, RPG, PM40, CN, CF, HED]
 default_active: false
 default_router: false
 default_priority: 90
+market_regimes: [trending_up, trending_down, sideways, volatile, sector_hot]
 
 instructions: |
   **Day Trading Playbook (user-provided rules)**
@@ -21,18 +24,25 @@ instructions: |
 
   - The notes describe a US regular session of 9:30 a.m.-4:00 p.m. Eastern Time:
     one initial 30-minute candle (9:30-10:00), followed by hourly candles.
-  - The current DSA tools can provide real-time quotes, daily history, and
-    technical indicators. They do not establish that 30-minute/hourly candles,
-    historical intraday candles, a live options chain, contract Greeks, or
-    user-drawn trendlines are available.
+  - Use `get_intraday_bars` for the session's 9:30-10:00 ET candle and following
+    hourly windows. Use `get_options_chain` only for the Basic indicative
+    snapshot it returns; it is not OPRA consolidated options data.
+  - Alpaca Basic stock bars use IEX, not consolidated SIP. Preserve each tool's
+    feed, timestamp, missing-minute, and completeness metadata in the evaluation.
+    Never call an incomplete candle a confirmation.
   - Before evaluating an intraday setup, verify the exact timeframe, candle
     start/end time, OHLC values, and any drawn channel/support/resistance line.
-    If these are not in the supplied context or available tools, mark the setup
-    **UNVERIFIABLE** and ask the user for the chart/candle details. Do not infer
-    a candle color, line break, channel, or "expensive zone" from daily bars.
-  - Before discussing a particular option contract, require current expiration,
-    strike, bid/ask, volume/open interest, and premium from a current options
-    chain. If those are missing, do not invent a contract or quote.
+    If chart lines or other required evidence are not in the supplied context,
+    mark that condition **UNKNOWN** and ask the user for the chart details. Do
+    not infer a candle color, line break, channel, or "expensive zone" from
+    daily bars.
+  - Before discussing a particular option contract, use `get_options_chain`
+    with an explicit option type, expiration, and/or strike range when needed.
+    Require a valid quote timestamp, bid, ask, and daily volume before comparing
+    contracts. Report the timestamp age; if it is missing, invalid, in the
+    future, or stale, mark contract selection **UNVERIFIABLE**. Do not invent a
+    freshness threshold. The Basic indicative feed is not a guaranteed
+    executable quote. Open interest is not returned and must remain unknown.
   - Use the supplied definitions of MA20/MA40 on hourly charts and MA100/MA200
     on daily/weekly charts only when that timeframe's data is actually present.
     The notes describe weekly context, but do not define a measurable weekly

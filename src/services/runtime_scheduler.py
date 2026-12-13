@@ -340,23 +340,46 @@ def build_agent_event_monitor_background_tasks(
     config_provider: Callable[[], Config],
 ) -> List[Dict[str, Any]]:
     """Build scheduler background tasks used by the runtime scheduler."""
-    if not getattr(config, "agent_event_monitor_enabled", False):
+    event_monitor_enabled = bool(
+        getattr(config, "agent_event_monitor_enabled", False)
+    )
+    playbook_monitor_enabled = bool(
+        getattr(config, "agent_day_trading_playbook_monitor_enabled", False)
+    )
+    if not event_monitor_enabled and not playbook_monitor_enabled:
         return []
-
-    from src.services.alert_worker import AlertWorker
 
     interval_seconds = _agent_event_monitor_interval_seconds(config)
-    try:
-        alert_worker = AlertWorker(config_provider=config_provider)
-    except Exception as exc:  # pragma: no cover - defensive branch
-        logger.warning("Failed to initialize AlertWorker for event monitor: %s", exc)
-        return []
+    alert_worker = None
+    if event_monitor_enabled:
+        from src.services.alert_worker import AlertWorker
+
+        try:
+            alert_worker = AlertWorker(config_provider=config_provider)
+        except Exception as exc:  # pragma: no cover - defensive branch
+            logger.warning("Failed to initialize AlertWorker for event monitor: %s", exc)
+            return []
+
+    playbook_monitor = None
+    if playbook_monitor_enabled:
+        from src.services.day_trading_playbook_monitor import DayTradingPlaybookMonitor
+
+        playbook_monitor = DayTradingPlaybookMonitor(config_provider=config_provider)
 
     def event_monitor_task() -> None:
-        stats = alert_worker.run_once()
-        triggered_count = stats.get("triggered", 0)
-        if triggered_count:
-            logger.info("[EventMonitor] triggered %d alert(s)", triggered_count)
+        if alert_worker is not None:
+            stats = alert_worker.run_once()
+            triggered_count = stats.get("triggered", 0)
+            if triggered_count:
+                logger.info("[EventMonitor] triggered %d alert(s)", triggered_count)
+        if playbook_monitor is not None:
+            playbook_stats = playbook_monitor.run_once()
+            notified_count = playbook_stats.get("notified", 0)
+            if notified_count:
+                logger.info(
+                    "[DayTradingPlaybook] sent %d confirmed RPG alert(s)",
+                    notified_count,
+                )
 
     return [{
         "task": event_monitor_task,
@@ -934,7 +957,10 @@ class RuntimeSchedulerService:
 
     def _current_agent_event_monitor_background_tasks(self, config: Config) -> List[Dict[str, Any]]:
         name = "agent_event_monitor"
-        if not getattr(config, "agent_event_monitor_enabled", False):
+        if not (
+            getattr(config, "agent_event_monitor_enabled", False)
+            or getattr(config, "agent_day_trading_playbook_monitor_enabled", False)
+        ):
             self._background_task_cache.pop(name, None)
             self._background_task_registered_names.discard(name)
             return []
@@ -986,10 +1012,11 @@ class RuntimeSchedulerService:
                 self.stop()
                 return
             config = self._config_provider()
-            if not self._is_schedule_enabled(config):
+            schedule_enabled = self._is_schedule_enabled(config)
+            background_tasks = self._current_background_tasks(config)
+            if not schedule_enabled and not background_tasks:
                 self.stop()
                 return
-            background_tasks = self._current_background_tasks(config)
             self.stop()
             with self._analysis_process_lock:
                 generation = self._analysis_generation
@@ -1008,9 +1035,9 @@ class RuntimeSchedulerService:
                 register_signals=False,
                 pass_scheduled_for=True,
             )
-            if run_immediately and self._run_immediately_in_background:
+            if schedule_enabled and run_immediately and self._run_immediately_in_background:
                 scheduler.set_daily_task(scheduled_analysis, run_immediately=False)
-            else:
+            elif schedule_enabled:
                 scheduler.set_daily_task(
                     scheduled_analysis,
                     run_immediately=run_immediately,
@@ -1022,7 +1049,7 @@ class RuntimeSchedulerService:
                     run_immediately=entry.get("run_immediately", False),
                     name=entry.get("name"),
                 )
-            if run_immediately and self._run_immediately_in_background:
+            if schedule_enabled and run_immediately and self._run_immediately_in_background:
                 self._run_in_background_thread(scheduled_analysis)
             thread = threading.Thread(
                 target=scheduler.run,
@@ -1060,9 +1087,16 @@ class RuntimeSchedulerService:
             self.stop()
             return
         config = self._config_provider()
-        if self._is_schedule_enabled(config):
+        if (
+            self._is_schedule_enabled(config)
+            or bool(getattr(config, "agent_event_monitor_enabled", False))
+            or bool(
+                getattr(config, "agent_day_trading_playbook_monitor_enabled", False)
+            )
+        ):
             self.start(run_immediately=run_immediately)
         else:
+            self._current_background_tasks(config)
             self.stop()
 
     def run_now(self) -> Dict[str, Any]:

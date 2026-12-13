@@ -1232,11 +1232,11 @@ class MainScheduleModeTestCase(unittest.TestCase):
         self.assertEqual(background_task["interval_seconds"], 7 * 60)
         self.assertEqual(background_task["run_immediately"], True)
 
-        with patch("main.logger.info") as info_log:
+        with patch("src.services.runtime_scheduler.logger.info") as info_log:
             background_task["task"]()
 
         worker.run_once.assert_called_once_with()
-        info_log.assert_any_call("[EventMonitor] Triggered %d alert(s) in this cycle", 2)
+        info_log.assert_any_call("[EventMonitor] triggered %d alert(s)", 2)
 
     def test_schedule_mode_registers_event_monitor_worker_without_legacy_rules(self) -> None:
         args = self._make_args(schedule=True)

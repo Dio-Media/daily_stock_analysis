@@ -20,6 +20,14 @@ from src.agent.tools.registry import ToolParameter, ToolDefinition, ToolPolicy
 
 logger = logging.getLogger(__name__)
 
+_ALPACA_MARKET_DATA_POLICY = ToolPolicy.declared(
+    read_only=True,
+    side_effects=["network_read"],
+    permissions=["market_data:read"],
+    scope_dimensions=["stock"],
+    supported_asset_types=("stock",),
+)
+
 _MARKET_DATA_STOCK_POLICY = ToolPolicy.declared(
     read_only=True,
     side_effects=["network_read"],
@@ -409,6 +417,147 @@ get_daily_history_tool = ToolDefinition(
 
 
 # ============================================================
+# Alpaca intraday and options data
+# ============================================================
+
+def _handle_get_intraday_bars(stock_code: str, session_date: Optional[str] = None) -> dict:
+    """Get US regular-session candles aligned to the user's day-trading playbook."""
+    from data_provider.alpaca_market_data import (
+        AlpacaMarketDataClient,
+        AlpacaMarketDataError,
+    )
+
+    try:
+        with AlpacaMarketDataClient.from_env() as client:
+            return client.get_playbook_bars(stock_code, session_date=session_date)
+    except AlpacaMarketDataError as exc:
+        logger.warning("Alpaca intraday bars unavailable for %s: %s", stock_code, exc)
+        return {"status": "error", "symbol": stock_code, "error": str(exc)}
+
+
+get_intraday_bars_tool = ToolDefinition(
+    name="get_intraday_bars",
+    description=(
+        "Fetch US regular-session one-minute bars from Alpaca IEX and aggregate "
+        "the playbook's first 30-minute candle (9:30-10:00 ET) followed by "
+        "hourly candles. Includes completeness and feed-scope metadata."
+    ),
+    parameters=[
+        ToolParameter(
+            name="stock_code",
+            type="string",
+            description="US stock or ETF symbol, e.g. SPY, QQQ, AAPL, or AMZN.",
+        ),
+        ToolParameter(
+            name="session_date",
+            type="string",
+            description="Optional US session date in YYYY-MM-DD format; defaults to today in New York.",
+            required=False,
+            default=None,
+        ),
+    ],
+    handler=_handle_get_intraday_bars,
+    category="data",
+    policy=_ALPACA_MARKET_DATA_POLICY,
+)
+
+
+def _handle_get_options_chain(
+    stock_code: str,
+    option_type: Optional[str] = None,
+    expiration_date: Optional[str] = None,
+    strike_price_gte: Optional[float] = None,
+    strike_price_lte: Optional[float] = None,
+    limit: int = 100,
+    page_token: Optional[str] = None,
+) -> dict:
+    """Get read-only option snapshots from Alpaca's indicative feed."""
+    from data_provider.alpaca_market_data import (
+        AlpacaMarketDataClient,
+        AlpacaMarketDataError,
+    )
+
+    try:
+        with AlpacaMarketDataClient.from_env() as client:
+            return client.get_options_chain(
+                stock_code,
+                option_type=option_type,
+                expiration_date=expiration_date,
+                strike_price_gte=strike_price_gte,
+                strike_price_lte=strike_price_lte,
+                limit=limit,
+                page_token=page_token,
+            )
+    except AlpacaMarketDataError as exc:
+        logger.warning("Alpaca options chain unavailable for %s: %s", stock_code, exc)
+        return {"status": "error", "underlying_symbol": stock_code, "error": str(exc)}
+
+
+get_options_chain_tool = ToolDefinition(
+    name="get_options_chain",
+    description=(
+        "Fetch a filtered US options chain snapshot from Alpaca's Basic indicative "
+        "feed. Returns contract symbol, parsed expiry/strike/type, bid/ask, latest "
+        "trade, daily volume, IV, Greeks, quote age, and pagination token. This is "
+        "not OPRA consolidated or guaranteed executable pricing."
+    ),
+    parameters=[
+        ToolParameter(
+            name="stock_code",
+            type="string",
+            description="US stock or ETF underlying, e.g. SPY, QQQ, AAPL, or AMZN.",
+        ),
+        ToolParameter(
+            name="option_type",
+            type="string",
+            description="Optional contract type filter: call or put.",
+            required=False,
+            enum=["call", "put"],
+            default=None,
+        ),
+        ToolParameter(
+            name="expiration_date",
+            type="string",
+            description="Optional exact expiration date in YYYY-MM-DD format.",
+            required=False,
+            default=None,
+        ),
+        ToolParameter(
+            name="strike_price_gte",
+            type="number",
+            description="Optional minimum strike price.",
+            required=False,
+            default=None,
+        ),
+        ToolParameter(
+            name="strike_price_lte",
+            type="number",
+            description="Optional maximum strike price.",
+            required=False,
+            default=None,
+        ),
+        ToolParameter(
+            name="limit",
+            type="integer",
+            description="Contracts per page, from 1 to 1000 (default: 100).",
+            required=False,
+            default=100,
+        ),
+        ToolParameter(
+            name="page_token",
+            type="string",
+            description="Optional pagination token returned by the previous call.",
+            required=False,
+            default=None,
+        ),
+    ],
+    handler=_handle_get_options_chain,
+    category="data",
+    policy=_ALPACA_MARKET_DATA_POLICY,
+)
+
+
+# ============================================================
 # get_chip_distribution
 # ============================================================
 
@@ -672,6 +821,8 @@ get_portfolio_snapshot_tool = ToolDefinition(
 ALL_DATA_TOOLS = [
     get_realtime_quote_tool,
     get_daily_history_tool,
+    get_intraday_bars_tool,
+    get_options_chain_tool,
     get_chip_distribution_tool,
     get_analysis_context_tool,
     get_stock_info_tool,

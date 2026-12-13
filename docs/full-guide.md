@@ -175,6 +175,7 @@ daily_stock_analysis/
 | `TICKPLUS_API_KEY` | [TickPlus（首选推荐）](http://www.tickplus.org/register?reg=5433cf922395) A 股 / ETF 日 K、实时指标和名称查询，失败自动回退，详见 [接入说明](tickplus.md) | 推荐 |
 | `TICKPLUS_PRIORITY` | TickPlus 普通日 K 优先级（同值时优先于内置源）；不影响已登记指数路由；默认 `0` | 可选 |
 | `TICKFLOW_API_KEY` | [TickFlow](https://tickflow.org) API Key；可选，用于 A 股日 K、实时行情、股票列表/名称与大盘复盘增强；失败或权限不足时自动回退。 | 可选 |
+| `ALPACA_API_KEY_ID` / `ALPACA_API_SECRET_KEY` | Alpaca Agent 只读美股日内 K 线与期权链；Basic 股票数据为 IEX，期权链为 indicative（非 SIP/OPRA consolidated 实时报价） | 可选 |
 | `MX_APIKEY` / `MX_PRIORITY` | 妙想（东方财富 MX_API）补充数据源：在东财公开接口失败/限流时兜底获取筹码分布与个股资金流。**严格 opt-in 的第三方能力**：需用户自备 Key（妙想 Skills 页面），限时免费/会员配额策略可能调整、不承诺长期免费；未配置则不启用、行为不变。`MX_PRIORITY` 默认 `6`。GitHub Actions 需在 Secrets 配置 `MX_APIKEY` | 可选 |
 | `LONGBRIDGE_OAUTH_CLIENT_ID` | [Longbridge OpenAPI](https://open.longbridge.com/) OAuth client_id；留空且无 Legacy Access Token 时会兼容使用 `LONGBRIDGE_APP_KEY` | 可选 |
 | `LONGBRIDGE_OAUTH_TOKEN_CACHE_B64` | OAuth token 缓存文件的 base64 内容，供 GitHub Actions / Docker 等 headless 环境恢复 SDK token 缓存 | 可选 |
@@ -1533,6 +1534,13 @@ PUSHOVER_API_TOKEN=your_api_token
 - 支持美股/港股数据
 - 美股历史数据与实时行情均统一使用 YFinance，以避免 akshare 美股复权异常导致的技术指标错误
 
+### Alpaca（Agent 美股日内行情与期权链）
+- 在本地 `.env` 设置 `ALPACA_API_KEY_ID` 和 `ALPACA_API_SECRET_KEY`；密钥只保存在本机，不要提交到 GitHub。Gemini 是模型服务，不能代替行情 API。
+- 仅在选择对应策略并调用 `get_intraday_bars` / `get_options_chain` 时读取数据，不改变现有行情源优先级，也不会下单。
+- 日内工具读取 Alpaca Basic 的 IEX 1 分钟数据，并按策略聚合为 9:30-10:00 ET 首根 30 分钟 K 线及后续小时 K 线；缺分钟或未收盘时会明确标记。IEX 未出现分钟 bar 也可能代表该 feed 当分钟没有成交，工具仍会保守地将窗口标记为不完整。
+- 期权链使用 [indicative 快照](https://docs.alpaca.markets/us/reference/optionchain)，交易可能延迟、报价会被修改，不是 OPRA consolidated 实时报价，也不保证可成交；当前实现固定使用 indicative，即使账户开通 OPRA 也不会自动切换。若要使用 OPRA，需另行调整并验证代码与账户授权。当前快照不能替代历史期权合约数据来回测。
+- 未配置密钥或账户无权限时，工具会返回明确错误，不会静默切换其他数据源；主分析链路不受影响。
+
 ### Longbridge（长桥）
 - 美股/港股数据兜底，补充 YFinance 缺失的量比、换手率、PE 等字段
 - 新接入推荐使用 Longbridge 官方 OAuth 2.0：client_id 优先使用 `LONGBRIDGE_OAUTH_CLIENT_ID`，留空且没有 Legacy Access Token 时兼容使用 `LONGBRIDGE_APP_KEY`；先在可交互环境执行 `python scripts/generate_longbridge_oauth_token.py --client-id <client_id>` 生成 SDK token 缓存
@@ -2046,7 +2054,9 @@ A: 检查是否启用了 Actions，以及 cron 表达式是否正确（注意是
 
 ## Agent 事件告警监控
 
-`AGENT_EVENT_MONITOR_ENABLED=true` 后，schedule 模式会按 `AGENT_EVENT_MONITOR_INTERVAL_MINUTES` 运行告警 worker。worker 每轮读取 Alert API 创建并启用的持久化规则，同时继续兼容 `AGENT_EVENT_ALERT_RULES_JSON` 中的 legacy 规则；触发后仍发送到现有通知渠道。Alert API / Web 持久化规则支持实时价、涨跌幅、成交量、日线技术指标、`watchlist`、`portfolio_holdings`、`portfolio_account`，以及 `market` 大盘红绿灯目标；legacy JSON 仍仅支持三类基础规则。
+`AGENT_EVENT_MONITOR_ENABLED=true` 后，API 后台调度器或 schedule 模式会按 `AGENT_EVENT_MONITOR_INTERVAL_MINUTES` 运行告警 worker。启用监控不会自动启用每日分析任务。worker 每轮读取 Alert API 创建并启用的持久化规则，同时继续兼容 `AGENT_EVENT_ALERT_RULES_JSON` 中的 legacy 规则；触发后仍发送到现有通知渠道。Alert API / Web 持久化规则支持实时价、涨跌幅、成交量、日线技术指标、`watchlist`、`portfolio_holdings`、`portfolio_account`，以及 `market` 大盘红绿灯目标；legacy JSON 仍仅支持三类基础规则。
+
+`AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED=true` 时，同一后台调度器会检查 `STOCK_LIST` 中美股标的的 Day Trading Playbook RPG 明确条件：9:30-10:00 ET 首根 K 线必须收阳，之后已完成的小时 K 线必须收盘低于首根低点。监控使用 Alpaca IEX K 线（非 SIP 综合行情），进程运行期间每只股票每个交易日最多发送一次成功提醒，不发送“没有形态”消息。其他标准含主观或未定义条件的 playbook 形态不会自动触发。告警使用 `alert` 路由；设置 `NOTIFICATION_ALERT_CHANNELS=discord` 可仅发送 Discord，并配置 `DISCORD_WEBHOOK_URL`（或 Discord Bot 凭证）。系统不会下单。该开关独立于 `AGENT_EVENT_MONITOR_ENABLED`，不会启用 Alert API 规则。
 
 > 兼容与迁移说明：本节记录当前事件告警规则（含 `price_change_percent`）运行时行为，未变更模型名、provider、Base URL、LiteLLM、`OPENAI_*`、`DEEPSEEK_*`、`GEMINI_*` 等外部模型/API 配置语义。legacy JSON 不会被自动迁移、删除或改写；若需回退，删除或关闭 `AGENT_EVENT_MONITOR_ENABLED` 即可停止后台告警 worker。
 

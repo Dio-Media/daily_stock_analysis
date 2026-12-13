@@ -898,6 +898,72 @@ class RuntimeSchedulerServiceTestCase(unittest.TestCase):
         scheduler.background_tasks[0]["task"]()  # type: ignore[index]
         fake_worker.run_once.assert_called_once()
 
+    def test_event_monitor_runs_without_enabling_daily_analysis(self) -> None:
+        class _BackgroundOnlyScheduler:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.background_tasks = []
+                self.daily_task = None
+
+            def set_daily_task(self, task, run_immediately: bool) -> None:
+                self.daily_task = task
+
+            def add_background_task(
+                self,
+                task: callable,
+                interval_seconds: int,
+                run_immediately: bool,
+                name: str | None = None,
+            ) -> None:
+                self.background_tasks.append({
+                    "task": task,
+                    "interval_seconds": interval_seconds,
+                    "run_immediately": run_immediately,
+                    "name": name,
+                })
+
+            def run(self) -> None:
+                return None
+
+            def stop(self) -> None:
+                return None
+
+        config = SimpleNamespace(
+            schedule_enabled=False,
+            schedule_time="18:00",
+            schedule_times=["18:00"],
+            agent_event_monitor_enabled=False,
+            agent_day_trading_playbook_monitor_enabled=True,
+            agent_event_monitor_interval_minutes=5,
+        )
+        fake_playbook_monitor = MagicMock()
+        fake_playbook_monitor.run_once.return_value = {"notified": 0}
+        fake_worker_class = MagicMock()
+        service = RuntimeSchedulerService(config_provider=lambda: config)
+
+        with patch(
+            "src.services.runtime_scheduler.Scheduler",
+            _BackgroundOnlyScheduler,
+        ), patch(
+            "src.services.runtime_scheduler.threading.Thread",
+            _NoopThread,
+        ), patch(
+            "src.services.alert_worker.AlertWorker",
+            fake_worker_class,
+        ), patch(
+            "src.services.day_trading_playbook_monitor.DayTradingPlaybookMonitor",
+            return_value=fake_playbook_monitor,
+        ):
+            service.reconcile_from_config()
+            scheduler = service._scheduler
+
+        self.assertIsNotNone(scheduler)
+        self.assertIsNone(scheduler.daily_task)  # type: ignore[union-attr]
+        self.assertEqual(len(scheduler.background_tasks), 1)  # type: ignore[union-attr]
+        scheduler.background_tasks[0]["task"]()  # type: ignore[union-attr,index]
+        fake_worker_class.assert_not_called()
+        fake_playbook_monitor.run_once.assert_called_once()
+
     def test_rebuild_reuses_event_monitor_without_immediate_rerun(self) -> None:
         schedulers = []
 

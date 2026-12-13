@@ -7,7 +7,7 @@
 当前运行时告警由 `src/services/alert_worker.py` 中的后台 worker 统一调度，底层规则评估复用 `src/services/alert_service.py` 与 `src/agent/events.py` 中的 EventMonitor 规则模型。
 
 - 配置入口：`AGENT_EVENT_MONITOR_ENABLED`、`AGENT_EVENT_MONITOR_INTERVAL_MINUTES`、`AGENT_EVENT_ALERT_RULES_JSON`。
-- 运行入口：`main.py` 在 schedule 模式中注册 `agent_event_monitor` 后台任务；后台 worker 每轮读取持久化 active rules，并继续兼容 legacy `AGENT_EVENT_ALERT_RULES_JSON`。
+- 运行入口：API 后台调度器或 `main.py` 的 schedule 模式注册 `agent_event_monitor` 后台任务；启用 Event Monitor 不会自动启用每日分析。后台 worker 每轮读取持久化 active rules，并继续兼容 legacy `AGENT_EVENT_ALERT_RULES_JSON`。
 - 通知投递：触发后复用 `NotificationService.send(..., route_type="alert")`，继续遵守通知网关的 alert 路由配置。
 - Web/System 配置校验：`src/services/system_config_service.py` 会对 `AGENT_EVENT_ALERT_RULES_JSON` 做 JSON 与规则语义校验。
 
@@ -409,11 +409,11 @@ VIX 口径修复不重写已有报告或历史快照。升级后的首次分数�
 
 ## P8 用户配置与部署边界
 
-P8 不新增规则类型、API、表结构或 worker 行为；它把 P0-P7 已合并能力整理成面向用户和部署者的配置说明。告警 worker 只在 schedule 模式注册，核心开关仍是 `AGENT_EVENT_MONITOR_ENABLED`，轮询间隔仍是 `AGENT_EVENT_MONITOR_INTERVAL_MINUTES`。通知渠道继续走 alert 路由，详见 [通知配置](notifications.md) 中的 `NOTIFICATION_ALERT_CHANNELS` 与 `route_type=alert`。
+P8 不新增规则类型、API 或表结构；它把 P0-P7 已合并能力整理成面向用户和部署者的配置说明。Alert API 规则由 `AGENT_EVENT_MONITOR_ENABLED` 控制；Day Trading Playbook RPG 检查由独立的 `AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED` 控制；二者共用 `AGENT_EVENT_MONITOR_INTERVAL_MINUTES`。API/Web 后台可在每日分析调度关闭时独立运行监控；CLI schedule 模式仍沿用自身调度。通知渠道继续走 alert 路由，详见 [通知配置](notifications.md) 中的 `NOTIFICATION_ALERT_CHANNELS` 与 `route_type=alert`。
 
 ### 本地配置
 
-本地运行 `python main.py --schedule`、`python main.py --serve --schedule` 或等价内置调度模式时，设置 `AGENT_EVENT_MONITOR_ENABLED=true` 后会启动后台告警 worker；`AGENT_EVENT_MONITOR_INTERVAL_MINUTES` 控制轮询间隔。
+本地运行 `python main.py --serve-only` / Web API 时，可单独设置 `AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED=true` 只检查 RPG；它不会启用 Alert API 规则或每日分析。`AGENT_EVENT_MONITOR_ENABLED=true` 会启用 Alert API / legacy 规则 worker。两者在 `python main.py --schedule`、`python main.py --serve --schedule` 中也可用；轮询间隔由 `AGENT_EVENT_MONITOR_INTERVAL_MINUTES` 控制。
 
 规则来源有两类：
 
@@ -422,7 +422,7 @@ P8 不新增规则类型、API、表结构或 worker 行为；它把 P0-P7 已�
 
 ### Docker
 
-仓库 `docker/Dockerfile` 默认命令是 `python main.py --schedule`，因此容器内只要配置 `AGENT_EVENT_MONITOR_ENABLED=true` 就会在 schedule 模式中启用告警 worker。Web/API 持久化规则依赖应用数据库；Docker 部署时需要保留 `data/` 数据库卷，避免容器重建后丢失规则、触发历史、通知尝试和冷却状态。legacy JSON 仍通过环境变量注入，不是 Docker 专用配置体系。
+仓库 `docker/Dockerfile` 默认命令是 `python main.py --schedule`；Compose `server` 服务运行 `--serve-only`。两种模式都可独立启用 `AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED=true`，而不用启用 Alert API 规则 worker 或每日分析任务。Web/API 持久化规则依赖应用数据库；Docker 部署时需要保留 `data/` 数据库卷，避免容器重建后丢失规则、触发历史、通知尝试和冷却状态。legacy JSON 仍通过环境变量注入，不是 Docker 专用配置体系。
 
 ### GitHub Actions
 

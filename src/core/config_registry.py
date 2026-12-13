@@ -4725,7 +4725,7 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
     },
     "AGENT_EVENT_MONITOR_ENABLED": {
         "title": "Event Monitor",
-        "description": "Enable background Event Monitor polling in schedule mode.",
+        "description": "Enable periodic Alert API rule checks in the API background scheduler or schedule mode; does not enable daily analysis by itself.",
         "category": "agent",
         "data_type": "boolean",
         "ui_control": "switch",
@@ -4751,7 +4751,7 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
     },
     "AGENT_EVENT_MONITOR_INTERVAL_MINUTES": {
         "title": "Event Monitor Interval",
-        "description": "Polling interval, in minutes, for background Event Monitor checks.",
+        "description": "Polling interval, in minutes, for Event Monitor and enabled playbook checks.",
         "category": "agent",
         "data_type": "integer",
         "ui_control": "number",
@@ -4771,6 +4771,31 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             {
                 "label": "告警中心文档",
                 "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/alerts.md",
+            },
+        ],
+        "warning_codes": [],
+    },
+    "AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED": {
+        "title": "Day Trading Playbook Monitor",
+        "description": "Enable confirmed RPG checks for US symbols in STOCK_LIST; does not enable Alert API rules or daily analysis.",
+        "category": "agent",
+        "data_type": "boolean",
+        "ui_control": "switch",
+        "is_sensitive": False,
+        "is_required": False,
+        "is_editable": True,
+        "default_value": "false",
+        "options": [],
+        "validation": {},
+        "display_order": 77,
+        "help_key": "settings.agent.event_monitor",
+        "examples": [
+            "AGENT_DAY_TRADING_PLAYBOOK_MONITOR_ENABLED=true",
+        ],
+        "docs": [
+            {
+                "label": "完整指南：环境变量完整列表",
+                "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/full-guide.md#环境变量完整列表",
             },
         ],
         "warning_codes": [],

@@ -2489,25 +2489,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                         f"scheduled analysis reported failure: {reason}"
                     )
 
-            background_tasks = []
-            if getattr(config, 'agent_event_monitor_enabled', False):
-                from src.services.alert_worker import AlertWorker
+            from src.services.runtime_scheduler import (
+                build_agent_event_monitor_background_tasks,
+            )
 
-                interval_minutes = max(1, getattr(config, 'agent_event_monitor_interval_minutes', 5))
-                alert_worker = AlertWorker(config_provider=_reload_runtime_config)
-
-                def event_monitor_task():
-                    stats = alert_worker.run_once()
-                    triggered_count = stats.get("triggered", 0)
-                    if triggered_count:
-                        logger.info("[EventMonitor] Triggered %d alert(s) in this cycle", triggered_count)
-
-                background_tasks.append({
-                    "task": event_monitor_task,
-                    "interval_seconds": interval_minutes * 60,
-                    "run_immediately": True,
-                    "name": "agent_event_monitor",
-                })
+            background_tasks = build_agent_event_monitor_background_tasks(
+                config,
+                config_provider=_reload_runtime_config,
+            )
 
             schedule_kwargs = {
                 "task": scheduled_task,
