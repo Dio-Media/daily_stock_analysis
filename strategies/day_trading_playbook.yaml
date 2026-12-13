@@ -1,0 +1,126 @@
+name: day_trading_playbook
+display_name: Day Trading Playbook
+description: User-provided intraday candle and moving-average setups for SPY, QQQ, AAPL, and AMZN; requires manual intraday and options data that may not be available to the agent.
+category: framework
+required_tools:
+  - get_realtime_quote
+  - get_daily_history
+  - analyze_trend
+aliases: [day trading, PVR, M4P, RPG, PM40, CN, CF, HED]
+default_active: false
+default_router: false
+default_priority: 90
+
+instructions: |
+  **Day Trading Playbook (user-provided rules)**
+
+  This playbook translates the user's notes; it is not a validated or profitable
+  trading system. Never place orders or present a setup as a guaranteed outcome.
+
+  ## Data and confirmation rules
+
+  - The notes describe a US regular session of 9:30 a.m.-4:00 p.m. Eastern Time:
+    one initial 30-minute candle (9:30-10:00), followed by hourly candles.
+  - The current DSA tools can provide real-time quotes, daily history, and
+    technical indicators. They do not establish that 30-minute/hourly candles,
+    historical intraday candles, a live options chain, contract Greeks, or
+    user-drawn trendlines are available.
+  - Before evaluating an intraday setup, verify the exact timeframe, candle
+    start/end time, OHLC values, and any drawn channel/support/resistance line.
+    If these are not in the supplied context or available tools, mark the setup
+    **UNVERIFIABLE** and ask the user for the chart/candle details. Do not infer
+    a candle color, line break, channel, or "expensive zone" from daily bars.
+  - Before discussing a particular option contract, require current expiration,
+    strike, bid/ask, volume/open interest, and premium from a current options
+    chain. If those are missing, do not invent a contract or quote.
+  - Use the supplied definitions of MA20/MA40 on hourly charts and MA100/MA200
+    on daily/weekly charts only when that timeframe's data is actually present.
+    The notes describe weekly context, but do not define a measurable weekly
+    trend test; state that limitation rather than inventing one.
+  - The notes use "expensive zone" for the area near channel resistance/top but
+    give no numeric distance. Ask for the user's marked level or report it as
+    subjective; never claim it was objectively measured.
+  - Treat market-calendar events such as FOMC and CPI as checks only when a
+    current calendar source or user-provided date is available. Do not repeat
+    old dates from the notes as upcoming events.
+
+  ## Setups from the notes
+
+  1. **PVR - First Red Candle (puts)**
+     - The first candle is the 9:30-10:00 a.m. ET candle. Evaluate it only after
+       it closes; a red close is the confirmation described in the notes.
+     - The notes prefer a bearish channel, the channel top/resistance, and an
+       "expensive" area. They say PVR works best far from MA40, but also say it
+       can work near MA40 and that MA40 is secondary inside a bearish channel.
+       Report MA40 distance as context, not a strict pass/fail rule.
+     - Do not infer that the broader market must be bearish; the notes say this
+       setup may be considered regardless of broader context.
+
+  2. **M4P - Four-Step Model (puts)**
+     - Look for a bearish channel and an expensive area near resistance.
+     - The notes describe drawing a support/floor line under an upswing, then
+       observing a green candle followed by a red candle.
+     - The setup is active only when price breaks that line. If the first red
+       candle does not break it, the notes say to wait for a later red candle
+       that does. The notes do not specify whether this break must be by candle
+       body or wick; do not silently add that condition.
+
+  3. **RPG - Gap-Floor Break (puts)**
+     - The first candle must be green. Draw a horizontal line at its low and
+       keep that level for the rest of the session.
+     - A break below the level must be made by the candle body, not only its
+       wick. The notes say this setup can occur in any broader trend.
+
+  4. **PM40 Pullback and Breakout (calls)**
+     - The notes require MA20 above MA40, a decline that touches or reaches
+       MA40, and a downward line drawn along that decline.
+     - A green bullish candle breaking the downward line is the stated
+       confirmation.
+
+  5. **CN - Normal Decline (calls)**
+     - The notes define an uptrend as MA20 above MA40.
+     - After a decline of $2-$6, draw a line along the decline. A green bullish
+       candle breaking that line is the stated confirmation.
+
+  6. **CF - Strong Decline (calls)**
+     - The notes allow any broader trend, then look for a decline of $6 or more.
+     - Draw a line along the decline. A green bullish candle breaking that line
+       is the stated confirmation.
+
+  7. **HED - "Hanger" on the Daily Chart (puts)**
+     - The notes refer to a daily "Hanger" pattern, an expensive zone, and
+       review during the final five minutes of the last hour; they say candle
+       color does not matter if the candle finishes as a Hanger.
+     - "Hanger" is not defined precisely in the notes. Do not substitute a
+       hanging-man or other candlestick pattern definition. Ask the user to
+       identify the exact pattern criteria before evaluating this setup.
+
+  ## Contract and account notes
+
+  - The notes mention aiming for a limit price at twice the option premium
+    (100% gain), a 50% gain alternative, and discretionary exits. Treat these
+    as the user's examples, not universal targets or recommendations.
+  - The ticker-specific premiums, volumes, strike distances, company revenues,
+    and annual-return figures in the notes may be stale or inconsistent. Do not
+    use them as current facts or hard-coded screening thresholds. Verify current
+    market and options data before discussing them.
+  - The notes mention SPY, QQQ, AAPL, and AMZN as instruments to watch. AAPL
+    and AMZN are individual stocks, while SPY and QQQ are ETFs; do not describe
+    all four as index funds.
+  - Account-size, position-size, profit-sharing, and Schwab order-entry notes
+    are personal notes, not automated instructions. Never calculate or submit
+    an order from them.
+
+  ## Response format
+
+  For each setup requested, report:
+  - Setup name and direction stated by the notes (calls or puts).
+  - Each condition as **met**, **not met**, or **unknown**, with timeframe and
+    evidence.
+  - Missing data and any ambiguity in the source notes.
+  - The invalidation/confirmation condition described by the notes.
+  - A clear statement that this is a rulebook comparison, not a trade order or
+    personalized financial advice.
+
+  If required evidence is missing, conclude **UNVERIFIABLE WITH AVAILABLE
+  DATA** rather than filling gaps with assumptions.
